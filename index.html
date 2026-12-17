@@ -3,125 +3,135 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f1115">
+<meta name="theme-color" content="#222429">
 <title>Accordatore</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <style>
-:root{--bg:#0f1115;--fg:#e8eaee;--mut:#8a909c;--line:#2a2f3a;--acc:#4ade80;--warn:#f59e0b;--trace:#60a5fa;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#f6f7f9;--fg:#15181e;--mut:#5c6370;--line:#d5d9e0;--acc:#16a34a;--warn:#d97706;--trace:#2563eb}}
-*{box-sizing:border-box}
+:root{--bg:#222429;--fg:#e8eaed;--mut:#9aa0a6;--ok:#4ade80;--off:#3c4043}
+@media (prefers-color-scheme:light){:root{--bg:#f4f5f7;--fg:#202124;--mut:#5f6368;--ok:#16a34a;--off:#dadce0}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,Roboto,sans-serif;display:flex;flex-direction:column;-webkit-user-select:none;user-select:none}
-header{display:flex;align-items:baseline;justify-content:space-between;padding:12px 16px 0}
-#note{font-size:64px;font-weight:700;line-height:1}
-#info{text-align:right;color:var(--mut);font-size:15px;line-height:1.4}
-#cents{font-size:22px;color:var(--fg);font-weight:600}
-canvas{flex:1;width:100%;min-height:0;display:block}
-footer{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 16px 14px;color:var(--mut);font-size:14px}
-button{background:var(--line);color:var(--fg);border:0;border-radius:10px;padding:10px 14px;font-size:16px}
-button.main{background:var(--acc);color:#07140b;font-weight:700}
-#msg{padding:0 16px;color:var(--warn);font-size:14px;min-height:18px}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,Roboto,sans-serif;display:flex;align-items:center;justify-content:center;user-select:none;-webkit-user-select:none}
+main{width:min(94vw,520px);display:flex;flex-direction:column;align-items:center;gap:18px;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#gauge{position:relative;width:100%}
+svg{width:100%;display:block}
+.seg{fill:none;stroke-width:26;stroke-linecap:round;opacity:.28;transition:opacity .12s}
+.seg.on{opacity:1}
+#tri{opacity:.28;transition:opacity .12s,fill .12s}
+#tri.on{opacity:1}
+#tri.ok{fill:var(--ok)}
+.sym{fill:var(--mut);font-size:30px;text-anchor:middle}
+#note{position:absolute;left:50%;top:60%;transform:translate(-50%,-50%);display:flex;align-items:flex-start;white-space:nowrap;font-weight:600;line-height:1}
+#n{font-size:clamp(72px,24vw,120px)}
+#s{font-size:clamp(32px,10vw,52px);margin-left:2px;margin-top:2px}
+#o{font-size:clamp(28px,9vw,44px);align-self:flex-end;margin-bottom:4px;margin-left:2px;font-weight:500}
+#note.ok{color:var(--ok)}
+#note.idle{color:var(--off)}
+#hint{font-size:20px;color:var(--mut);min-height:28px;text-align:center}
+#hint.ok{color:var(--ok)}
+#mic{width:64px;height:64px;border-radius:50%;border:0;background:var(--off);display:flex;align-items:center;justify-content:center;color:var(--mut)}
+#mic.live{color:#8ab4f8}
 </style>
 </head>
 <body>
-<header>
-  <div id="note">–</div>
-  <div id="info"><div id="cents">– cent</div><div id="freq">– Hz</div></div>
-</header>
-<div id="msg"></div>
-<canvas id="c"></canvas>
-<footer>
-  <span>La4 = <button id="m">−</button> <b id="ref">440</b> Hz <button id="p">+</button></span>
-  <button id="go" class="main">Avvia</button>
-</footer>
+<main>
+  <div id="gauge">
+    <svg id="g" viewBox="0 0 400 230"></svg>
+    <div id="note" class="idle"><span id="n">–</span><sup id="s"></sup><sub id="o"></sub></div>
+  </div>
+  <div id="hint">Avvio microfono…</div>
+  <button id="mic" aria-label="Microfono"><svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg></button>
+</main>
 <script>
-const NAMES=['Do','Do♯','Re','Re♯','Mi','Fa','Fa♯','Sol','Sol♯','La','La♯','Si'];
-const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const NAMES=['Do','Do','Re','Re','Mi','Fa','Fa','Sol','Sol','La','La','Si'];
+const SHARP=[0,1,0,1,0,0,1,0,1,0,1,0];
+const COL=['#9b2118','#c93c2e','#d9782b','#e89b34','#f2c040'];
 const $=id=>document.getElementById(id);
-let A4=440,actx,an,buf,sr,running=false,hist=[],center=57,cur=null;
-const SPAN=2.6,WIN=7000;
-function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim()}
-function f2m(f){return 69+12*Math.log2(f/A4)}
-function m2f(m){return A4*Math.pow(2,(m-69)/12)}
+const svg=$('g'),NS='http://www.w3.org/2000/svg',cx=200,cy=215,R=150;
+const pt=(a,r)=>[cx+r*Math.sin(a*Math.PI/180),cy-r*Math.cos(a*Math.PI/180)];
+const segs=[];
+for(let i=0;i<11;i++){
+  const a=(i-5)*15,col=COL[4-Math.abs(i-5)];
+  if(i===5){
+    const t=document.createElementNS(NS,'polygon');
+    t.setAttribute('points','180,40 220,40 200,80');t.setAttribute('fill',col);t.id='tri';
+    svg.appendChild(t);segs.push(t);continue;
+  }
+  const p1=pt(a-5,R),p2=pt(a+5,R),p=document.createElementNS(NS,'path');
+  p.setAttribute('d',`M${p1[0]} ${p1[1]}A${R} ${R} 0 0 1 ${p2[0]} ${p2[1]}`);
+  p.setAttribute('stroke',col);p.setAttribute('class','seg');
+  svg.appendChild(p);segs.push(p);
+}
+for(const [x,t] of [[22,'♭'],[378,'♯']]){
+  const e=document.createElementNS(NS,'text');e.setAttribute('x',x);e.setAttribute('y',200);e.setAttribute('class','sym');e.textContent=t;svg.appendChild(e);
+}
+function light(i){segs.forEach((s,k)=>s.classList.toggle('on',k===i))}
+function idle(msg){
+  light(-1);$('tri').classList.remove('ok');
+  $('n').textContent='–';$('s').textContent='';$('o').textContent='';
+  $('note').className='idle';$('hint').textContent=msg;$('hint').className='';
+}
+idle('Avvio microfono…');
+
+let actx,an,buf,sr,stream,running=false,last=0,lastNote=null,cs=0,cur=null;
 function yin(x,sr){
   const W=2048,maxL=Math.min(W,Math.floor(sr/50)),minL=Math.floor(sr/1200);
-  let rms=0;for(let i=0;i<W*2;i++)rms+=x[i]*x[i];
-  if(Math.sqrt(rms/(W*2))<0.008)return null;
+  let e=0;for(let i=0;i<W*2;i++)e+=x[i]*x[i];
+  if(Math.sqrt(e/(W*2))<0.008)return null;
   const d=new Float32Array(maxL+1);let run=0;d[0]=1;
-  for(let t=1;t<=maxL;t++){let s=0;for(let j=0;j<W;j++){const e=x[j]-x[j+t];s+=e*e}run+=s;d[t]=s*t/run}
+  for(let t=1;t<=maxL;t++){let s=0;for(let j=0;j<W;j++){const v=x[j]-x[j+t];s+=v*v}run+=s;d[t]=s*t/run}
   let t=minL;
   for(;t<maxL;t++){if(d[t]<0.13){while(t+1<maxL&&d[t+1]<d[t])t++;break}}
   if(t>=maxL)return null;
   const a=d[t-1],b=d[t],c=d[t+1],den=a-2*b+c;
-  const tp=den?t+(a-c)/(2*den):t;
-  return sr/tp;
+  return sr/(den?t+(a-c)/(2*den):t);
 }
-function resize(){const r=devicePixelRatio||1;cv.width=cv.clientWidth*r;cv.height=cv.clientHeight*r;ctx.setTransform(r,0,0,r,0,0)}
-addEventListener('resize',resize);
-function tick(now){
-  if(running){
-    an.getFloatTimeDomainData(buf);
-    const f=yin(buf,sr);
-    if(f&&f>40&&f<1300){
-      let m=f2m(f);
-      if(cur!==null&&Math.abs(m-cur)<1.2)m=cur+(m-cur)*0.45;
-      cur=m;hist.push({t:now,m});
-      const n=Math.round(m),cents=Math.round((m-n)*100);
-      $('note').textContent=NAMES[((n%12)+12)%12]+(Math.floor(n/12)-1);
-      $('cents').textContent=(cents>0?'+':'')+cents+' cent';
-      $('freq').textContent=f.toFixed(1)+' Hz';
-      $('note').style.color=Math.abs(cents)<=5?css('--acc'):css('--fg');
-    }else{hist.push({t:now,m:null})}
-    center+=((cur===null?center:cur)-center)*0.08;
-  }
-  while(hist.length&&now-hist[0].t>WIN)hist.shift();
-  draw(now);requestAnimationFrame(tick);
-}
-function draw(now){
-  const w=cv.clientWidth,h=cv.clientHeight,lab=48;
-  ctx.clearRect(0,0,w,h);
-  const Y=m=>h/2-(m-center)*(h/2)/SPAN;
-  ctx.font='14px system-ui';ctx.textBaseline='middle';
-  const lo=Math.floor(center-SPAN)-1,hi=Math.ceil(center+SPAN)+1;
-  const near=cur===null?null:Math.round(cur);
-  for(let n=lo;n<=hi;n++){
-    const y=Y(n);if(y<0||y>h)continue;
-    const on=n===near;
-    ctx.strokeStyle=on?css('--acc'):css('--line');ctx.lineWidth=on?2:1.5;
-    ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w-lab,y);ctx.stroke();
-    ctx.fillStyle=on?css('--acc'):css('--mut');
-    ctx.fillText(NAMES[((n%12)+12)%12]+(Math.floor(n/12)-1),w-lab+6,y);
-  }
-  ctx.strokeStyle=css('--trace');ctx.lineWidth=3;ctx.lineJoin='round';ctx.lineCap='round';
-  let open=false;ctx.beginPath();
-  let lx=0,ly=0;
-  for(const p of hist){
-    if(p.m===null){open=false;continue}
-    const x=(w-lab)*(1-(now-p.t)/WIN),y=Y(p.m);
-    if(!open){ctx.moveTo(x,y);open=true}else ctx.lineTo(x,y);
-    lx=x;ly=y;
-  }
-  ctx.stroke();
-  if(open){ctx.fillStyle=css('--trace');ctx.beginPath();ctx.arc(lx,ly,6,0,7);ctx.fill()}
+function loop(now){
+  requestAnimationFrame(loop);
+  if(!running)return;
+  if(actx.state!=='running'){if(now-last>1000)idle('Tocca lo schermo per iniziare');return}
+  an.getFloatTimeDomainData(buf);
+  const f=yin(buf,sr);
+  if(f&&f>40&&f<1300){
+    last=now;
+    let m=69+12*Math.log2(f/440);
+    if(cur!==null&&Math.abs(m-cur)<1.2)m=cur+(m-cur)*0.5;
+    cur=m;
+    const n=Math.round(m),c=(m-n)*100;
+    cs=(n===lastNote)?cs+(c-cs)*0.4:c;lastNote=n;
+    const k=((n%12)+12)%12,ok=Math.abs(cs)<=5;
+    $('n').textContent=NAMES[k];$('s').textContent=SHARP[k]?'♯':'';$('o').textContent=Math.floor(n/12)-1;
+    $('note').className=ok?'ok':'';
+    light(Math.max(0,Math.min(10,Math.round(cs/10)+5)));
+    $('tri').classList.toggle('ok',ok);
+    $('hint').textContent=ok?'Intonato':(cs>0?'Abbassa':'Alza');
+    $('hint').className=ok?'ok':'';
+  }else if(now-last>1000&&lastNote!==null){lastNote=null;cur=null;idle('Suona una nota')}
 }
 async function start(){
-  $('msg').textContent='';
+  if(running)return;
   try{
-    const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
     actx=new (window.AudioContext||window.webkitAudioContext)();
-    sr=actx.sampleRate;an=actx.createAnalyser();an.fftSize=4096*2;
-    buf=new Float32Array(an.fftSize);
-    actx.createMediaStreamSource(s).connect(an);
-    window._s=s;running=true;$('go').textContent='Stop';
-  }catch(e){$('msg').textContent='Microfono non disponibile: consenti l’accesso nelle impostazioni del browser.'}
+    sr=actx.sampleRate;an=actx.createAnalyser();an.fftSize=8192;buf=new Float32Array(8192);
+    actx.createMediaStreamSource(stream).connect(an);
+    running=true;$('mic').classList.add('live');
+    idle('Suona una nota');
+    if(actx.state!=='running')actx.resume().catch(()=>{});
+  }catch(e){idle('Consenti il microfono e tocca il pulsante')}
 }
-function stop(){running=false;if(window._s)window._s.getTracks().forEach(t=>t.stop());if(actx)actx.close();$('go').textContent='Avvia';cur=null}
-$('go').onclick=()=>running?stop():start();
-$('m').onclick=()=>{A4=Math.max(415,A4-1);$('ref').textContent=A4};
-$('p').onclick=()=>{A4=Math.min(466,A4+1);$('ref').textContent=A4};
-if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
-resize();requestAnimationFrame(tick);
+function stop(){
+  running=false;$('mic').classList.remove('live');
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  if(actx)actx.close();
+  idle('Microfono spento');
+}
+$('mic').onclick=e=>{e.stopPropagation();running?stop():start()};
+document.addEventListener('pointerdown',()=>{if(actx&&actx.state==='suspended')actx.resume()});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+requestAnimationFrame(loop);
+start();
 </script>
 </body>
 </html>
